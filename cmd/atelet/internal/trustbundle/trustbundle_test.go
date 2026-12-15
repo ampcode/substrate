@@ -22,6 +22,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"slices"
 	"strings"
@@ -203,4 +204,14 @@ func TestTrustBundleSourceCombined(t *testing.T) {
 			t.Error("combined(nil) succeeded, want an error")
 		}
 	})
+}
+
+func TestTrustBundleSourceOperator(t *testing.T) {
+	if _, err := NewSource(nil, nil).Combined([]string{OperatorName}); err == nil || !strings.Contains(err.Error(), "--operator-trust-bundle-configmap") {
+		t.Errorf("unconfigured: error = %v, want one naming the flag", err)
+	}
+	failing := NewSource(nil, nil).WithOperator(func() (string, error) { return "", errors.New("ConfigMap x/y not found") })
+	if _, err := failing.Combined([]string{OperatorName}); err == nil || !strings.Contains(err.Error(), `"operator.ate.dev": ConfigMap x/y not found`) {
+		t.Errorf("source error: error = %v, want one naming the bundle and the ConfigMap", err)
+	}
 }

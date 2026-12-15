@@ -143,6 +143,10 @@ upstream ships its equivalent. The series is:
   credential provider).
 - `manifests/ate-install/atenet-egress.yaml`: explicit circuit breakers on
   the egress gateway's forwarding clusters.
+- `atelet`: the `operator.ate.dev` trust bundle, read from the ConfigMap that
+  `--operator-trust-bundle-configmap` names, so an operator's private CAs reach
+  actors without a custom image (`cmd/atelet/internal/trustbundle`). Upstream
+  serves only its own two bundles.
 - `atelet`: containers run as root in `/` unless `--run-as-image-user` is set
   (upstream runs them as the image's `USER` and in its `WORKDIR` since 1.0).
   Amp's sandbox image names a non-root `USER`, but its init process must be

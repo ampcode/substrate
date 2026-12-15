@@ -37,8 +37,10 @@ import (
 	"go.ate.dev/substrate/internal/resources"
 	certsv1 "k8s.io/api/certificates/v1"
 	certsv1beta1 "k8s.io/api/certificates/v1beta1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	certlisters "k8s.io/client-go/listers/certificates/v1"
+	corelisters "k8s.io/client-go/listers/core/v1"
 	"k8s.io/client-go/tools/cache"
 )
 
@@ -865,5 +867,41 @@ func TestSystemInfoVolumeRefresher_APIVersionEvents(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The operator bundle travels from its ConfigMap to an actor's file: a missing
+// ConfigMap fails the start naming it, and an update rotates the file.
+func TestSystemInfoVolumeRefresher_OperatorConfigMap(t *testing.T) {
+	configMap := func(pem string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "ate-system", Name: "ca"}, Data: map[string]string{"ca.crt": pem}}
+	}
+	indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc})
+	lister := corelisters.NewConfigMapLister(indexer).ConfigMaps("ate-system")
+	r := newSystemInfoVolumeRefresher(trustbundle.NewSource(nil, nil).WithOperator(operatorConfigMapGetter(lister, "ate-system", "ca", "ca.crt")), nil)
+	defer r.queue.ShutDown()
+	dir := t.TempDir()
+	vol := []*systemInfoVolume{{Name: "ca", Root: filepath.Join(dir, "uid-1", "system-info", "ca"), Spec: &ateletpb.SystemInfoVolumeSource{
+		DataSources: []*ateletpb.SystemInfoDataSource{{TrustBundle: &ateletpb.TrustBundleDataSource{Names: []string{trustbundle.OperatorName}, Path: "ca.pem"}}},
+	}}}
+	ref := resources.ActorRef{Atespace: "a", Name: "uid-1"}
+
+	if _, err := r.Register("uid-1", ref, vol); err == nil || !strings.Contains(err.Error(), "ConfigMap ate-system/ca") {
+		t.Fatalf("Register without the ConfigMap = %v, want a start failure naming it", err)
+	}
+	certA, certB := string(testCertPEM(t)), string(testCertPEM(t))
+	indexer.Add(configMap(certA))
+	if _, err := r.Register("uid-1", ref, vol); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	indexer.Update(configMap(certB))
+	r.operatorEventHandler().OnUpdate(configMap(certA), configMap(certB))
+	queued, _ := r.queue.Get()
+	r.queue.Done(queued)
+	if err := r.refreshBundle(t.Context(), queued); err != nil {
+		t.Fatalf("refreshBundle(%q): %v", queued, err)
+	}
+	if got := readProjected(t, dir, "uid-1", "ca", "ca.pem"); got != certB {
+		t.Errorf("projected = %q, want the rotated bundle", got)
 	}
 }

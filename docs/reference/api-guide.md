@@ -306,6 +306,10 @@ Supported names are allowlisted:
 * `system-roots.ate.dev` — A selection of public CA root certificates provided
   by Substrate.  In official Substrate images, this is the Mozilla Root Store as
   shipped on Debian (consumed via the distroless-static base image).
+* `operator.ate.dev` — the cluster operator's own CAs, from the ConfigMap in
+  atelet's namespace that `--operator-trust-bundle-configmap` names (key
+  `--operator-trust-bundle-key`, default `ca-certificates.crt`). atelet needs
+  `get`, `list` and `watch` on it.
 
 ```yaml
 volumes:

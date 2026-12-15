@@ -37,10 +37,16 @@ const EgressCTB = "egress-mitm.ate.dev:mitm:primary-bundle"
 // SystemRootsName is the well-known name for a selection of WebPKI root certificates.
 const SystemRootsName = "system-roots.ate.dev"
 
+// OperatorName is the well-known name of the cluster operator's own CA bundle,
+// read from the ConfigMap atelet's --operator-trust-bundle-configmap names.
+const OperatorName = "operator.ate.dev"
+
 // Source resolves allowlisted trust bundle names to their contents.
 type Source struct {
 	getCTB      func(name string) (*certsv1.ClusterTrustBundle, error)
 	systemRoots []byte
+	getOperator func() (string, error) // nil without an operator bundle
+
 	shuffleSeed int64
 }
 
@@ -51,6 +57,12 @@ func NewSource(getCTB func(name string) (*certsv1.ClusterTrustBundle, error), sy
 		systemRoots: systemRootsPEM,
 		shuffleSeed: rand.Int64(),
 	}
+}
+
+// WithOperator sets where OperatorName is read from.
+func (s *Source) WithOperator(get func() (string, error)) *Source {
+	s.getOperator = get
+	return s
 }
 
 // raw returns the unsanitized contents of the allowlisted bundle name.
@@ -67,6 +79,15 @@ func (s *Source) raw(name string) ([]byte, error) {
 			return nil, fmt.Errorf("trust bundle %q: while reading ClusterTrustBundle %q: %w", name, objectName, err)
 		}
 		return []byte(bundle.Spec.TrustBundle), nil
+	case OperatorName:
+		if s.getOperator == nil {
+			return nil, fmt.Errorf("trust bundle %q: not configured in this deployment (atelet --operator-trust-bundle-configmap)", name)
+		}
+		raw, err := s.getOperator()
+		if err != nil {
+			return nil, fmt.Errorf("trust bundle %q: %w", name, err)
+		}
+		return []byte(raw), nil
 	default:
 		return nil, fmt.Errorf("unknown trust bundle %q", name)
 	}

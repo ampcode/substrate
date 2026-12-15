@@ -114,6 +114,10 @@ var (
 
 	egressMITMTrustSource = pflag.String("egress-mitm-trust-source", "clustertrustbundle",
 		"Where the egress MITM trust bundle is read from: clustertrustbundle (certificates.k8s.io/v1beta1) or configmap ("+egressmitmtrust.Namespace+"/"+egressmitmtrust.ConfigMapName+", for clusters without that API).")
+	operatorTrustBundleConfigMap = pflag.String("operator-trust-bundle-configmap", "",
+		"Name of the ConfigMap in atelet's namespace whose --operator-trust-bundle-key holds the operator's CA bundle, served to actors as the "+trustbundle.OperatorName+" trust bundle (for example one trust-manager maintains). Empty leaves that name unavailable. atelet needs get, list and watch on the ConfigMap.")
+	operatorTrustBundleKey = pflag.String("operator-trust-bundle-key", "ca-certificates.crt",
+		"Key of --operator-trust-bundle-configmap that holds the PEM bundle.")
 
 	// The kubelet already knows how to authenticate to its node's cloud
 	// registry, via an exec plugin the node ships. Pointing atelet at the same
@@ -393,10 +397,29 @@ func main() {
 
 	systemInfoVolumes := newSystemInfoVolumeRefresher(trustBundleSource, egressTrustInformer)
 
+	// The operator's CA bundle: one ConfigMap in atelet's namespace, watched
+	// alone so atelet needs read access to nothing else.
+	var operatorTrustInformer cache.SharedIndexInformer
+	if name := *operatorTrustBundleConfigMap; name != "" {
+		namespace := installdefaults.NamespaceFromPodEnv()
+		configMaps := kubeinformers.NewSharedInformerFactoryWithOptions(k8sClient, 24*time.Hour,
+			kubeinformers.WithNamespace(namespace),
+			kubeinformers.WithTweakListOptions(func(o *metav1.ListOptions) {
+				o.FieldSelector = fields.OneTermEqualSelector("metadata.name", name).String()
+			})).Core().V1().ConfigMaps()
+		trustBundleSource.WithOperator(operatorConfigMapGetter(configMaps.Lister().ConfigMaps(namespace), namespace, name, *operatorTrustBundleKey))
+		operatorTrustInformer = configMaps.Informer()
+		operatorTrustInformer.AddEventHandler(systemInfoVolumes.operatorEventHandler())
+	}
+
 	stopCh := make(chan struct{})
 	defer close(stopCh)
 	go egressTrustInformer.Run(stopCh)
 	cache.WaitForCacheSync(stopCh, egressTrustInformer.HasSynced)
+	if operatorTrustInformer != nil {
+		go operatorTrustInformer.Run(stopCh)
+		cache.WaitForCacheSync(stopCh, operatorTrustInformer.HasSynced)
+	}
 
 	objectStorePluginConn, err := pluginsocket.Dial(*objectStorePluginSocket, pluginsocket.ReadyWait)
 	if err != nil {

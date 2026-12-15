@@ -339,6 +339,29 @@ func configMapTrustBundleGetter(lister corelisters.ConfigMapNamespaceLister) fun
 	}
 }
 
+// operatorEventHandler enqueues trustbundle.OperatorName on every event of the
+// informer main filters to the operator's one ConfigMap.
+func (r *systemInfoVolumeRefresher) operatorEventHandler() cache.ResourceEventHandler {
+	enqueue := func(any) { r.queue.Add(trustbundle.OperatorName) }
+	return cache.ResourceEventHandlerFuncs{AddFunc: enqueue, UpdateFunc: func(_, obj any) { enqueue(obj) }, DeleteFunc: enqueue}
+}
+
+// operatorConfigMapGetter reads the operator trust bundle from key of the named
+// ConfigMap. A missing ConfigMap or key fails the actor's start, naming it.
+func operatorConfigMapGetter(lister corelisters.ConfigMapNamespaceLister, namespace, name, key string) func() (string, error) {
+	return func() (string, error) {
+		cm, err := lister.Get(name)
+		if err != nil {
+			return "", fmt.Errorf("ConfigMap %s/%s: %w", namespace, name, err)
+		}
+		raw, ok := cm.Data[key]
+		if !ok {
+			return "", fmt.Errorf("ConfigMap %s/%s has no %q key", namespace, name, key)
+		}
+		return raw, nil
+	}
+}
+
 // run drains the queue until ctx ends.
 func (r *systemInfoVolumeRefresher) run(ctx context.Context) {
 	defer r.queue.ShutDown()
