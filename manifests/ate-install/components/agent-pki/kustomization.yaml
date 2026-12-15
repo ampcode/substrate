@@ -49,6 +49,13 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/args/-
         value: --serve-issuer-api=true
+      - op: add
+        path: /spec/template/spec/containers/0/readinessProbe
+        value:
+          httpGet:
+            path: /healthz
+            port: issuer
+            scheme: HTTPS
 
   # ---- ate-api-server: servicedns (cert+trust), podidentity (cert+trust),
   # postgres (two login certificates, no trust). The postgres signer binds the

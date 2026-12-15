@@ -156,6 +156,8 @@ upstream ships its equivalent. The series is:
   upload completes, instead of staying frozen through the upload and copy.
 - `atecontroller`: a readiness probe on its healthz port, no ServiceAccount
   token in worker pods, and a read-only root filesystem for gVisor workers.
+  `podcertificate-controller` gets a readiness probe on its issuer port in
+  agent PKI mode.
 
 Dropped from earlier versions of this series because upstream now ships the
 equivalent: `RLIMIT_NOFILE` raising, ECR image-pull auth (kubelet credential
