@@ -120,6 +120,10 @@ const (
 	// turns it off.
 	metricsPullAddr = ":8080"
 	metricsOffAddr  = "0"
+
+	// healthProbeAddr serves the healthz and readyz checks registered in main
+	// to the kubelet's probes (ate-controller.yaml, port healthz).
+	healthProbeAddr = ":8081"
 )
 
 // logr verbosity V(n) maps to slog level -n, so V(1) stays below Info until
@@ -140,8 +144,9 @@ func metricsBindAddr(servePull bool) string {
 // managerOptions configures the controller-runtime manager.
 func managerOptions(egressMITMCAPool types.NamespacedName, servePull bool) ctrl.Options {
 	return ctrl.Options{
-		Scheme:  scheme,
-		Metrics: metricsserver.Options{BindAddress: metricsBindAddr(servePull)},
+		Scheme:                 scheme,
+		Metrics:                metricsserver.Options{BindAddress: metricsBindAddr(servePull)},
+		HealthProbeBindAddress: healthProbeAddr,
 		Cache: cache.Options{
 			ByObject: map[client.Object]cache.ByObject{
 				&corev1.Secret{}: {

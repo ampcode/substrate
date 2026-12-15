@@ -266,10 +266,15 @@ func buildDeploymentApplyConfig(wp *atev1.WorkerPool, otel workerOTelSettings, s
 					WithPath(nodepath.BasePath).
 					WithType(corev1.HostPathDirectoryOrCreate)),
 		)
+	// Nothing in a worker pod calls the Kubernetes API: the worker talks to
+	// atelet and atenet over mTLS, and the agent-mode podcert-agent reads its
+	// own projected token (applyWorkerPKI), which this setting leaves alone.
+	podSpecAC.WithAutomountServiceAccountToken(false)
 	applyWorkerPKI(podSpecAC, pki)
 
 	applyWorkerPoolPodTemplate(podSpecAC, containerAC, wp.Spec.Template)
 	applySandboxClassToleration(podSpecAC, wp.Spec.DefaultSandboxClass())
+	maybeApplyGvisorWritableDirs(podSpecAC, containerAC, wp.Spec.DefaultSandboxClass())
 	maybeApplyMicroVMPodShape(podSpecAC, containerAC, wp.Spec.DefaultSandboxClass())
 	podSpecAC.WithContainers(containerAC)
 	podSpecAC.WithTerminationGracePeriodSeconds(workerTerminationGracePeriodSeconds)
@@ -572,12 +577,52 @@ func workerSecurityContext(class atev1.SandboxClass) *corev1ac.SecurityContextAp
 	// capabilities the worker holds, and the sandbox then dies during startup.
 	// Declare Unconfined explicitly so the worker does not depend on the cluster
 	// leaving the profile unset.
+	//
+	// The gVisor worker writes only to its mounts (maybeApplyGvisorWritableDirs),
+	// so its root filesystem is read-only.
 	return sc.
 		WithCapabilities(corev1ac.Capabilities().
 			WithDrop("ALL").
 			WithAdd(workerGvisorCapabilities...)).
 		WithSeccompProfile(corev1ac.SeccompProfile().
-			WithType(corev1.SeccompProfileTypeUnconfined))
+			WithType(corev1.SeccompProfileTypeUnconfined)).
+		WithReadOnlyRootFilesystem(true)
+}
+
+// gvisorWritableDirs are the paths outside its other mounts that a gVisor
+// worker writes, each an emptyDir so the root filesystem can stay read-only.
+// Everything else it writes is under nodepath.BasePath (the ate-base hostPath:
+// actor bundles, runsc state, checkpoints) or a cgroup or proc file.
+//
+//   - /run/netns holds the named network namespaces of every actor
+//     (internal/netns, vishvananda/netns NewNamed): a file per namespace with
+//     the namespace bind-mounted over it, which runsc then joins by path
+//     (ocispec, nodepath.ActorNetNSPath).
+//   - /tmp is os.TempDir for the worker and the runsc it starts.
+var gvisorWritableDirs = []struct{ volume, path string }{
+	{"run-netns", "/run/netns"},
+	{"tmp", "/tmp"},
+}
+
+// maybeApplyGvisorWritableDirs mounts an emptyDir at each of gvisorWritableDirs
+// in a gVisor worker (every class but micro-VM, as in workerSecurityContext).
+// No-op for a micro-VM worker, whose root filesystem stays writable.
+func maybeApplyGvisorWritableDirs(
+	podSpecAC *corev1ac.PodSpecApplyConfiguration,
+	containerAC *corev1ac.ContainerApplyConfiguration,
+	sandboxClass atev1.SandboxClass,
+) {
+	if sandboxClass == atev1.SandboxClassMicroVM {
+		return
+	}
+	for _, dir := range gvisorWritableDirs {
+		containerAC.WithVolumeMounts(corev1ac.VolumeMount().
+			WithName(dir.volume).
+			WithMountPath(dir.path))
+		podSpecAC.WithVolumes(corev1ac.Volume().
+			WithName(dir.volume).
+			WithEmptyDir(corev1ac.EmptyDirVolumeSource()))
+	}
 }
 
 // maybeApplyMicroVMPodShape adds the /dev/kvm device and node placement a
