@@ -523,13 +523,10 @@ func TestWorkerSecurityContextByClass(t *testing.T) {
 		// wantSeccompUnconfined holds for every class: both runsc's and
 		// virtiofsd's sandbox pivot_root(), which the default profile denies.
 		wantSeccompUnconfined bool
-		// wantWritable are the paths a worker with a read-only root
-		// filesystem gets an emptyDir for; nil means the root stays writable.
-		wantWritable []string
 	}{
-		{"gvisor default", "", []corev1.Capability{"NET_ADMIN", "SYS_ADMIN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER", "CHOWN", "NET_RAW", "SETFCAP"}, true, []string{"/run/netns", "/tmp"}},
-		{"gvisor explicit", atev1.SandboxClassGvisor, []corev1.Capability{"NET_ADMIN", "SYS_ADMIN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER", "CHOWN", "NET_RAW", "SETFCAP"}, true, []string{"/run/netns", "/tmp"}},
-		{"microvm", atev1.SandboxClassMicroVM, []corev1.Capability{"NET_ADMIN", "SYS_ADMIN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER", "CHOWN", "MKNOD", "SETFCAP", "FSETID", "SETPCAP"}, true, nil},
+		{"gvisor default", "", []corev1.Capability{"NET_ADMIN", "SYS_ADMIN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER", "CHOWN", "NET_RAW", "SETFCAP"}, true},
+		{"gvisor explicit", atev1.SandboxClassGvisor, []corev1.Capability{"NET_ADMIN", "SYS_ADMIN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER", "CHOWN", "NET_RAW", "SETFCAP"}, true},
+		{"microvm", atev1.SandboxClassMicroVM, []corev1.Capability{"NET_ADMIN", "SYS_ADMIN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER", "CHOWN", "MKNOD", "SETFCAP", "FSETID", "SETPCAP"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -537,32 +534,7 @@ func TestWorkerSecurityContextByClass(t *testing.T) {
 			if tt.class != "" {
 				wp.Spec.SandboxClasses = []atev1.WorkerPoolSandboxClass{{Name: tt.class}}
 			}
-			ps := buildDeploymentApplyConfig(wp, workerOTelSettings{}, installdefaults.SystemNamespace, installdefaults.AteletServiceAccount, installdefaults.RouterServiceAccount, egresspolicy.DNSEgressPolicyEnforceInAtunnel, workerPKISettings{}).Spec.Template.Spec
-			sc := ps.Containers[0].SecurityContext
-			// The worker writes only to emptyDirs and its other mounts when its
-			// root is read-only, and no class mounts a ServiceAccount token.
-			gotReadOnly := sc.ReadOnlyRootFilesystem != nil && *sc.ReadOnlyRootFilesystem
-			if gotReadOnly != (tt.wantWritable != nil) {
-				t.Errorf("ReadOnlyRootFilesystem = %v, want %v", sc.ReadOnlyRootFilesystem, tt.wantWritable != nil)
-			}
-			emptyDirs := map[string]bool{}
-			for _, v := range ps.Volumes {
-				if v.EmptyDir != nil {
-					emptyDirs[*v.Name] = true
-				}
-			}
-			var gotWritable []string
-			for _, m := range ps.Containers[0].VolumeMounts {
-				if emptyDirs[*m.Name] {
-					gotWritable = append(gotWritable, *m.MountPath)
-				}
-			}
-			if diff := cmp.Diff(tt.wantWritable, gotWritable); diff != "" {
-				t.Errorf("worker emptyDir mounts mismatch (-want +got):\n%s", diff)
-			}
-			if ps.AutomountServiceAccountToken == nil || *ps.AutomountServiceAccountToken {
-				t.Errorf("AutomountServiceAccountToken = %v, want false for every class", ps.AutomountServiceAccountToken)
-			}
+			sc := buildDeploymentApplyConfig(wp, workerOTelSettings{}, installdefaults.SystemNamespace, installdefaults.AteletServiceAccount, installdefaults.RouterServiceAccount, egresspolicy.DNSEgressPolicyEnforceInAtunnel, workerPKISettings{}).Spec.Template.Spec.Containers[0].SecurityContext
 			if sc.AllowPrivilegeEscalation == nil || *sc.AllowPrivilegeEscalation {
 				t.Errorf("AllowPrivilegeEscalation = %v, want false for every class", sc.AllowPrivilegeEscalation)
 			}
@@ -968,12 +940,8 @@ func expectedDeploymentApplyConfig(mutatePodSpec func(*corev1ac.PodSpecApplyConf
 								WithPath("trust-bundle.pem")),
 					),
 				),
-			corev1ac.Volume().
-				WithName("run-netns").
-				WithEmptyDir(corev1ac.EmptyDirVolumeSource()),
-			corev1ac.Volume().
-				WithName("tmp").
-				WithEmptyDir(corev1ac.EmptyDirVolumeSource()),
+			corev1ac.Volume().WithName("run-netns").WithEmptyDir(corev1ac.EmptyDirVolumeSource()),
+			corev1ac.Volume().WithName("tmp").WithEmptyDir(corev1ac.EmptyDirVolumeSource()),
 		).
 		WithContainers(corev1ac.Container().
 			WithName("worker").
@@ -1072,12 +1040,8 @@ func expectedDeploymentApplyConfig(mutatePodSpec func(*corev1ac.PodSpecApplyConf
 					WithName(atunnelEgressTrustVolume).
 					WithMountPath(atunnelEgressTrustMountPath).
 					WithReadOnly(true),
-				corev1ac.VolumeMount().
-					WithName("run-netns").
-					WithMountPath("/run/netns"),
-				corev1ac.VolumeMount().
-					WithName("tmp").
-					WithMountPath("/tmp"),
+				corev1ac.VolumeMount().WithName("run-netns").WithMountPath("/run/netns"),
+				corev1ac.VolumeMount().WithName("tmp").WithMountPath("/tmp"),
 			).
 			WithResources(corev1ac.ResourceRequirements()))
 

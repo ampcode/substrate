@@ -146,13 +146,6 @@ spec:
           httpGet:
             path: /readyz
             port: healthz
-          periodSeconds: 10
-        livenessProbe:
-          httpGet:
-            path: /healthz
-            port: healthz
-          periodSeconds: 20
-          failureThreshold: 3
         volumeMounts:
         # Controller's own client identity presented to ateapi.
         - name: "podidentity"

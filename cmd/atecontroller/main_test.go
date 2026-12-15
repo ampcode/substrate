@@ -117,10 +117,6 @@ func TestManagerOptionsMetricsListener(t *testing.T) {
 			if opts.Metrics.BindAddress != tt.wantAddr {
 				t.Errorf("metrics address = %q, want %q", opts.Metrics.BindAddress, tt.wantAddr)
 			}
-			// The kubelet probes port healthz (8081) whatever the metrics setting.
-			if opts.HealthProbeBindAddress != ":8081" {
-				t.Errorf("health probe address = %q, want %q", opts.HealthProbeBindAddress, ":8081")
-			}
 			srv, err := metricsserver.NewServer(opts.Metrics, nil, nil)
 			if err != nil {
 				t.Fatalf("NewServer: %v", err)

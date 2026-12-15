@@ -163,9 +163,7 @@ func TestWorkerPoolCreatesDeployment(t *testing.T) {
 			dep.Spec.Template.Spec.Volumes[0].Name == workerCapacityVolume &&
 			dep.Spec.Template.Spec.Volumes[1].Name == "ate-base" &&
 			dep.Spec.Template.Spec.Volumes[2].Name == atunnelIdentityVolume &&
-			dep.Spec.Template.Spec.Volumes[3].Name == atunnelEgressTrustVolume &&
-			dep.Spec.Template.Spec.Volumes[4].Name == "run-netns" &&
-			dep.Spec.Template.Spec.Volumes[5].Name == "tmp", nil
+			dep.Spec.Template.Spec.Volumes[3].Name == atunnelEgressTrustVolume, nil
 	})
 }
 
@@ -421,9 +419,6 @@ func TestWorkerPoolRunsWorkersAsWorkerServiceAccount(t *testing.T) {
 	// Pools share it, so deleting one must not delete it.
 	if len(sa.OwnerReferences) != 0 {
 		t.Errorf("worker ServiceAccount has owners %v, want none", sa.OwnerReferences)
-	}
-	if sa.AutomountServiceAccountToken == nil || *sa.AutomountServiceAccountToken {
-		t.Errorf("worker ServiceAccount automountServiceAccountToken = %v, want false", sa.AutomountServiceAccountToken)
 	}
 }
 

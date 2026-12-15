@@ -154,12 +154,8 @@ upstream ships its equivalent. The series is:
   snapshot its last suspend uploaded, so a live sandbox can be snapshotted
   with `SuspendActor(ASYNCHRONOUS)` → `ResumeActor` → `CreateTag` once the
   upload completes, instead of staying frozen through the upload and copy.
-- `atecontroller`: for clusters whose admission policies require probes and
-  locked-down pods (such as AKS with Azure Policy), the controller serves its
-  healthz and readyz checks on `:8081` and its Deployment probes them; worker
-  pods and the default worker ServiceAccount mount no ServiceAccount token;
-  the gVisor worker runs with a read-only root filesystem and `emptyDir`s at
-  `/run/netns` and `/tmp`.
+- `atecontroller`: a readiness probe on its healthz port, no ServiceAccount
+  token in worker pods, and a read-only root filesystem for gVisor workers.
 
 Dropped from earlier versions of this series because upstream now ships the
 equivalent: `RLIMIT_NOFILE` raising, ECR image-pull auth (kubelet credential
