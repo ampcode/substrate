@@ -370,15 +370,39 @@ func TestAgentPKIPodShape(t *testing.T) {
 	if agent.RestartPolicy == nil || *agent.RestartPolicy != corev1.ContainerRestartPolicyAlways {
 		t.Errorf("sidecar must be a native sidecar (restartPolicy: Always)")
 	}
-	if agent.StartupProbe == nil || agent.StartupProbe.Exec == nil || agent.StartupProbe.Exec.Command[1] != "--check" {
-		t.Errorf("sidecar needs a --check startupProbe so worker waits for the files, got %+v", agent.StartupProbe)
-	}
 	wantArgs := []string{
 		"--cert=podidentity.podcert.ate.dev/identity=/out/identity",
 		"--trust=servicedns.podcert.ate.dev/identity=/out/egress-trust",
 	}
 	if diff := cmp.Diff(wantArgs, agent.Args); diff != "" {
 		t.Errorf("sidecar args mismatch (-want +got):\n%s", diff)
+	}
+	wantCheckCmd := append([]string{"/ko-app/podcert-agent", "--check"}, wantArgs...)
+	wantStartupProbe := corev1ac.Probe().
+		WithExec(corev1ac.ExecAction().WithCommand(wantCheckCmd...)).
+		WithPeriodSeconds(1).
+		WithFailureThreshold(300)
+	if diff := cmp.Diff(wantStartupProbe, agent.StartupProbe); diff != "" {
+		t.Errorf("sidecar startupProbe mismatch (-want +got):\n%s", diff)
+	}
+	wantReadinessProbe := corev1ac.Probe().
+		WithExec(corev1ac.ExecAction().WithCommand(wantCheckCmd...)).
+		WithPeriodSeconds(10).
+		WithTimeoutSeconds(5)
+	if diff := cmp.Diff(wantReadinessProbe, agent.ReadinessProbe); diff != "" {
+		t.Errorf("sidecar readinessProbe mismatch (-want +got):\n%s", diff)
+	}
+	wantResources := corev1ac.ResourceRequirements().
+		WithRequests(corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("5m"),
+			corev1.ResourceMemory: resource.MustParse("16Mi"),
+		}).
+		WithLimits(corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("100m"),
+			corev1.ResourceMemory: resource.MustParse("64Mi"),
+		})
+	if diff := cmp.Diff(wantResources, agent.Resources); diff != "" {
+		t.Errorf("sidecar resources mismatch (-want +got):\n%s", diff)
 	}
 
 	// The worker container is untouched.

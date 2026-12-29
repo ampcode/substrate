@@ -385,6 +385,7 @@ func applyWorkerPKI(podSpecAC *corev1ac.PodSpecApplyConfiguration, pki workerPKI
 			WithConfigMap(corev1ac.ConfigMapVolumeSource().
 				WithName(podcertapi.TrustConfigMapName)),
 	)
+	checkCommand := append([]string{"/ko-app/podcert-agent", "--check"}, certArgs...)
 	podSpecAC.WithInitContainers(corev1ac.Container().
 		WithName("podcert-agent").
 		WithRestartPolicy(corev1.ContainerRestartPolicyAlways).
@@ -392,9 +393,14 @@ func applyWorkerPKI(podSpecAC *corev1ac.PodSpecApplyConfiguration, pki workerPKI
 		WithArgs(certArgs...).
 		WithStartupProbe(corev1ac.Probe().
 			WithExec(corev1ac.ExecAction().
-				WithCommand(append([]string{"/ko-app/podcert-agent", "--check"}, certArgs...)...)).
+				WithCommand(checkCommand...)).
 			WithPeriodSeconds(1).
 			WithFailureThreshold(300)).
+		WithReadinessProbe(corev1ac.Probe().
+			WithExec(corev1ac.ExecAction().
+				WithCommand(checkCommand...)).
+			WithPeriodSeconds(10).
+			WithTimeoutSeconds(5)).
 		WithVolumeMounts(
 			corev1ac.VolumeMount().WithName(tokenVolume).WithMountPath("/var/run/secrets/podcert.ate.dev").WithReadOnly(true),
 			corev1ac.VolumeMount().WithName(trustVolume).WithMountPath("/run/podcert-trust").WithReadOnly(true),
@@ -409,6 +415,10 @@ func applyWorkerPKI(podSpecAC *corev1ac.PodSpecApplyConfiguration, pki workerPKI
 			WithRequests(corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("5m"),
 				corev1.ResourceMemory: resource.MustParse("16Mi"),
+			}).
+			WithLimits(corev1.ResourceList{
+				corev1.ResourceCPU:    resource.MustParse("100m"),
+				corev1.ResourceMemory: resource.MustParse("64Mi"),
 			})))
 }
 
